@@ -289,25 +289,14 @@ export class AxisState {
     this.#getProps = getProps;
     this.ctx.registerComponent({ name: 'Axis', kind: 'composite-mark' });
 
-    // Reserve the room this axis needs in the chart's `'auto'` padding.  Pushed rather than read:
-    // the labels depend on the plot size the padding decides, so as a derived it'd be a cycle
+    // Tell the chart how much room an `'auto'` padding needs for this axis.  Reported rather than
+    // read: the labels depend on the plot size the padding decides, so as a derived it'd be a cycle
     const key = Symbol('Axis');
     $effect.pre(() => {
-      const room = this.autoPaddingOverflow;
-      if (room) this.ctx.paddingState.reserve(key, room);
-      else this.ctx.paddingState.release(key);
+      this.ctx._reportAutoPadding(key, this.autoPaddingOverflow);
     });
-    $effect.pre(() => () => this.ctx.paddingState.release(key));
-
-    // Styles a component injects itself (`css: 'injected'`, as Vite's dev server pre-bundles
-    // layerchart) land in an effect, after the labels first measure — measure again once they have
-    $effect(() => {
-      this.#mounted = true;
-    });
+    $effect.pre(() => () => this.ctx._reportAutoPadding(key, null));
   }
-
-  /** Whether this axis has mounted, and with it any styles its components inject */
-  #mounted = $state(false);
 
   /**
    * How far this axis draws past each edge of the plot — its tick labels, and a title pinned to
@@ -316,7 +305,7 @@ export class AxisState {
    */
   autoPaddingOverflow = $derived.by(() => {
     const placement = this.#props.placement;
-    if (this.ctx.paddingState.autoSides.length === 0) return null;
+    if (this.ctx.autoPaddingSides.length === 0) return null;
     if (!['top', 'right', 'bottom', 'left'].includes(placement)) return null;
     if (this.ctx.view || this.ctx.props.radial || !this.visible) return null;
 
@@ -379,29 +368,17 @@ export class AxisState {
    * from the chart — for measuring them.  Asked of the page once, not on every tick change (ex.
    * each frame of a zoom): they read only what decides the font — the class and size (as strings,
    * which stop at an unchanged value where `props` would not), the chart's width (a responsive
-   * class), web fonts loading, and styles injected on mount.
+   * class), and web fonts loading.
    */
   #tickLabelStyle = $derived.by(() => {
     fontsLoaded();
     this.ctx.containerWidth;
-    this.#mounted;
-    // `<Text>` adds `lc-text` to what it draws, so CSS sizing chart text by it (ex. `.lc-text {
-    // font-size: 12px }`) reaches the labels — the probe needs it too
-    return getTextStyle(
-      this.ctx.containerRef,
-      clsx('lc-text', this.#tickLabelClass),
-      this.#tickLabelFontSize
-    );
+    return getTextStyle(this.ctx.containerRef, this.#tickLabelClass, this.#tickLabelFontSize);
   });
   #titleStyle = $derived.by(() => {
     fontsLoaded();
     this.ctx.containerWidth;
-    this.#mounted;
-    return getTextStyle(
-      this.ctx.containerRef,
-      clsx('lc-text', this.#titleClass),
-      this.#titleFontSize
-    );
+    return getTextStyle(this.ctx.containerRef, this.#titleClass, this.#titleFontSize);
   });
 
   // --- Derived from placement ---
