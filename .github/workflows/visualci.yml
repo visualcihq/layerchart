@@ -1,0 +1,48 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    name: Docs example screenshots
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm --filter docs exec playwright install --with-deps chromium
+      - name: Build packages
+        run: pnpm build:packages
+      - name: Build docs
+        run: pnpm --filter docs build
+        env:
+          GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Start the docs server
+        run: |
+          pnpm --filter docs exec vite preview --port 3002 > /tmp/server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null "http://localhost:3002/docs/screenshot/AnnotationLine/horizontal" && exit 0
+            sleep 2
+          done
+          echo "docs server did not start"; cat /tmp/server.log; exit 1
+      - name: Screenshot every example
+        working-directory: docs
+        run: node scripts/visualci-shots.mjs ../visualci-shots --concurrency 4
+      - uses: DocSpring/visualci/clients/github-action@v0.2.35
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-shots
